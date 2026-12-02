@@ -16,7 +16,7 @@ RUN apt-get update \
 # npm не запускает установочные скрипты без явного разрешения, а postinstall openclaw
 # чистит файлы прошлой версии и восстанавливает нативную сборку fs-safe.
 RUN npm install -g --allow-scripts=@google/genai,esbuild,koffi,protobufjs,openclaw \
-  openclaw@2026.9.35 clawhub@0.23.3
+  openclaw@2026.12.1 clawhub@0.23.3
 
 # Системные библиотеки для Chromium. Список берётся у самого playwright,
 # поэтому следует за версией openclaw. Сам бинарь браузера живёт на томе

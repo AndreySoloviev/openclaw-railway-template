@@ -1,7 +1,7 @@
 import { logTypingFailure } from "openclaw/plugin-sdk/channel-feedback";
 import {
+  createChannelInboundEnvelopeBuilderAsync,
   implicitMentionKindWhen,
-  resolveChannelInboundRouteEnvelope,
   resolveInboundMentionDecision,
 } from "openclaw/plugin-sdk/channel-inbound";
 import { resolveChannelImplicitMentions } from "openclaw/plugin-sdk/channel-ingress-runtime";
@@ -12,7 +12,7 @@ import {
   resolveSendableOutboundReplyParts,
   type OutboundReplyPayload,
 } from "openclaw/plugin-sdk/reply-payload";
-import { resolveThreadSessionKeys } from "openclaw/plugin-sdk/routing";
+import { resolveAgentRoute, resolveThreadSessionKeys } from "openclaw/plugin-sdk/routing";
 import { sleepWithAbort } from "openclaw/plugin-sdk/runtime-env";
 import { normalizeStringEntries } from "openclaw/plugin-sdk/string-coerce-runtime";
 import type { ResolvedYandexAccount } from "./accounts.js";
@@ -218,11 +218,17 @@ async function handleMessage(ctx: MonitorContext, message: YandexMessage): Promi
     }
   }
 
-  const { route, buildEnvelope } = resolveChannelInboundRouteEnvelope({
+  // Конверт сессии готовится асинхронно: чтение updatedAt ушло с потока Gateway.
+  // Синхронный resolveChannelInboundRouteEnvelope остаётся только до 2026-12-31.
+  const route = resolveAgentRoute({
     cfg: config,
     channel: CHANNEL_ID,
     accountId: account.accountId,
     peer: { kind: isGroup ? "group" : "direct", id: chatId },
+  });
+  const buildEnvelope = await createChannelInboundEnvelopeBuilderAsync({
+    cfg: config,
+    route,
   });
   const threadKeys = resolveThreadSessionKeys({
     baseSessionKey: route.sessionKey,

@@ -170,6 +170,56 @@ async function syncAllowedOrigins() {
   }
 }
 
+// Плагины, которые этот образ не использует. Повторное отключение уже выключенного id — успех.
+const UNUSED_PLUGIN_IDS = [
+  "ollama",
+  "elevenlabs",
+  "talk-voice",
+  "canvas",
+  "cua-computer",
+  "geolocation",
+];
+
+// Профиль lean и отключение плагинов идемпотентны и идут до startGateway:
+// смена профиля применяется только при следующем запуске процесса Gateway.
+// Ошибка здесь не останавливает старт.
+async function applyLeanAndDisableUnusedPlugins() {
+  const lean = await runCmd(
+    OPENCLAW_NODE,
+    clawArgs([
+      "config",
+      "set",
+      "--json",
+      "gateway.resources.profile",
+      JSON.stringify("lean"),
+    ]),
+  );
+  if (lean.code === 0) {
+    log.info("gateway", "set gateway.resources.profile to lean");
+  } else {
+    log.warn(
+      "gateway",
+      `failed to set gateway.resources.profile=lean (exit=${lean.code})`,
+    );
+  }
+
+  const disabled = await runCmd(
+    OPENCLAW_NODE,
+    clawArgs(["plugins", "disable", ...UNUSED_PLUGIN_IDS]),
+  );
+  if (disabled.code === 0) {
+    log.info(
+      "gateway",
+      `disabled unused plugins: ${UNUSED_PLUGIN_IDS.join(" ")}`,
+    );
+  } else {
+    log.warn(
+      "gateway",
+      `failed to disable unused plugins (exit=${disabled.code})`,
+    );
+  }
+}
+
 let gatewayProc = null;
 let gatewayStarting = null;
 let shuttingDown = false;
@@ -295,6 +345,7 @@ async function ensureGatewayRunning() {
   if (!gatewayStarting) {
     gatewayStarting = (async () => {
       await syncAllowedOrigins();
+      await applyLeanAndDisableUnusedPlugins();
       const proc = await startGateway();
       const ready = await waitForGatewayReady({ timeoutMs: 60_000, proc });
       if (!ready) {

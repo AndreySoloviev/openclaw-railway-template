@@ -15,9 +15,10 @@ export function resolvePluginStatePath(accountId: string): string {
   return join(stateDir, "yandex-messenger", `${accountId}.json`);
 }
 
-// Хранилище плагина: offset polling и треды, которые открыл бот.
-// keyedStore из SDK недоступен локальным плагинам, поэтому состояние живёт в файле
-// каталога состояния OpenClaw (на томе), запись атомарна через rename.
+// Offset polling и треды, которые открыл бот.
+// openKeyedStoreV2 в SDK 2026.12.1 уже доступен локальному плагину, но переход
+// без переноса этого файла сбросил бы offset и заново обработал историю.
+// Состояние остаётся JSON-файлом каталога OpenClaw (на томе), запись атомарна через rename.
 export class PluginStateFile {
   private data: StateData = { offset: 0, botThreads: {} };
   private writeChain: Promise<void> = Promise.resolve();
