@@ -8,6 +8,7 @@ import express from "express";
 import httpProxy from "http-proxy";
 import pty from "node-pty";
 import { WebSocketServer } from "ws";
+import { inspectLeanBootSettings, UNUSED_PLUGIN_IDS } from "./lean-boot.js";
 
 const PORT = Number.parseInt(process.env.PORT ?? "8080", 10);
 const STATE_DIR =
@@ -170,39 +171,38 @@ async function syncAllowedOrigins() {
   }
 }
 
-// Плагины, которые этот образ не использует. Повторное отключение уже выключенного id — успех.
-const UNUSED_PLUGIN_IDS = [
-  "ollama",
-  "elevenlabs",
-  "talk-voice",
-  "canvas",
-  "cua-computer",
-  "geolocation",
-];
-
-// Профиль lean и отключение плагинов идемпотентны и идут до startGateway:
-// смена профиля применяется только при следующем запуске процесса Gateway.
-// Ошибка здесь не останавливает старт.
+// Повторно запускаем тяжёлые процессы OpenClaw CLI только для
+// не применённых или не подтверждённых настроек. Ошибка не останавливает старт.
 async function applyLeanAndDisableUnusedPlugins() {
-  const lean = await runCmd(
-    OPENCLAW_NODE,
-    clawArgs([
-      "config",
-      "set",
-      "--json",
-      "gateway.resources.profile",
-      JSON.stringify("lean"),
-    ]),
-  );
-  if (lean.code === 0) {
-    log.info("gateway", "set gateway.resources.profile to lean");
+  const persisted = await inspectLeanBootSettings(configPath());
+
+  if (persisted.lean) {
+    log.info("gateway", "gateway.resources.profile already lean");
   } else {
-    log.warn(
-      "gateway",
-      `failed to set gateway.resources.profile=lean (exit=${lean.code})`,
+    const lean = await runCmd(
+      OPENCLAW_NODE,
+      clawArgs([
+        "config",
+        "set",
+        "--json",
+        "gateway.resources.profile",
+        JSON.stringify("lean"),
+      ]),
     );
+    if (lean.code === 0) {
+      log.info("gateway", "set gateway.resources.profile to lean");
+    } else {
+      log.warn(
+        "gateway",
+        `failed to set gateway.resources.profile=lean (exit=${lean.code})`,
+      );
+    }
   }
 
+  if (persisted.unusedDisabled) {
+    log.info("gateway", "unused plugins already disabled");
+    return;
+  }
   const disabled = await runCmd(
     OPENCLAW_NODE,
     clawArgs(["plugins", "disable", ...UNUSED_PLUGIN_IDS]),
