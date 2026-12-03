@@ -8,6 +8,7 @@ import express from "express";
 import httpProxy from "http-proxy";
 import pty from "node-pty";
 import { WebSocketServer } from "ws";
+import { collectMemorySample } from "./memory-diagnostic.js";
 
 const PORT = Number.parseInt(process.env.PORT ?? "8080", 10);
 const STATE_DIR =
@@ -224,6 +225,27 @@ let gatewayProc = null;
 let gatewayStarting = null;
 let shuttingDown = false;
 
+// Log a few cgroup/RSS snapshots per container; no extra worker or endpoint.
+let memorySamplesScheduled = false;
+function scheduleMemorySamples() {
+  if (memorySamplesScheduled || process.platform !== "linux") return;
+  memorySamplesScheduled = true;
+  for (const delayMinutes of [2, 15, 60]) {
+    setTimeout(async () => {
+      const pid = gatewayProc?.pid;
+      if (shuttingDown || !pid) return;
+      try {
+        const sample = await collectMemorySample({ gatewayPid: pid });
+        if (sample && gatewayProc?.pid === pid) {
+          console.info("[memory]", JSON.stringify({ delayMinutes, ...sample }));
+        }
+      } catch {
+        // Observability must never affect startup or message handling.
+      }
+    }, delayMinutes * 60_000).unref();
+  }
+}
+
 // Число повторов не ограничено: после пересоздания контейнера аренда gateway
 // старого контейнера ещё держится на томе, и первые запуски падают.
 const RESTART_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 40_000, 60_000];
@@ -356,6 +378,7 @@ async function ensureGatewayRunning() {
         );
       }
       restartAttempt = 0;
+      scheduleMemorySamples();
     })().catch((err) => {
       log.error("gateway", `start failed: ${err.message}`);
       if (!gatewayProc) scheduleGatewayRestart("start failed");
